@@ -113,6 +113,28 @@ class RevenueDownloadTests(unittest.TestCase):
         self.assertEqual(record.current_month_revenue, 12612013)
         self.assertEqual(record.month_over_month_pct, 3.26)
 
+    def test_parse_revenue_recovers_after_invalid_amount(self) -> None:
+        # A quoted thousands separator is part of the amount, not a column break.
+        header = _revenue_csv_bytes("2026-05", data_rows=False)
+        rows = (
+            '115/06/09,115/5,0012,Example A,Test,invalid,1000,800,25,56.25,2000,1800,11.11,\n'
+            '115/06/09,115/5,0013,Example B,Test,"1,250",1000,800,25,56.25,2000,1800,--,\n'
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "202605RevenueSII.csv"
+            path.write_bytes(header + b"\n" + rows.encode("utf-8"))
+
+            records, problems = revenue.parse_revenue_file(path, "TWSE", "2026-05")
+
+        self.assertEqual([(p.stock_id, p.problem) for p in problems], [("0012", "PARSE_ERROR")])
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record.stock_id, "0013")
+        self.assertEqual(record.report_date, "2026-06-09")
+        self.assertEqual(record.current_month_revenue, 1250)
+        self.assertEqual(record.year_over_year_pct, 56.25)
+        self.assertIsNone(record.cumulative_growth_pct)
+
     def test_dry_run_revenue_import_blocks_duplicate_keys(self) -> None:
         original_csv_dir = config.CSV_DIR
         with tempfile.TemporaryDirectory() as temp_dir:
